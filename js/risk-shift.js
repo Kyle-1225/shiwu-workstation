@@ -124,6 +124,8 @@ const state = {
   selectedVehicles: new Set(getPersistentVehicleExclude()),
   regions: [],
   selectedRegions: new Set(),
+  clerks: [],
+  selectedClerks: new Set(),
   currentPage: 1,
   pageSize: 50,
   filterRisk: true,
@@ -131,6 +133,7 @@ const state = {
   imageDataUrl: null,
   vehicleSelectRef: null,
   regionSelectRef: null,
+  clerkSelectRef: null,
 };
 
 function getPersistentVehicleExclude() {
@@ -173,6 +176,7 @@ function initElements() {
   el.zoomLevel = document.getElementById('zoomLevel');
   el.vehicleSelectContainer = document.getElementById('vehicleSelectContainer');
   el.regionSelectContainer = document.getElementById('regionSelectContainer');
+  el.clerkSelectContainer = document.getElementById('clerkSelectContainer');
   el.assignFileInput = document.getElementById('assignFileInput');
   el.assignUploadBtn = document.getElementById('assignUploadBtn');
   el.assignUpdateBtn = document.getElementById('assignUpdateBtn');
@@ -231,7 +235,7 @@ function init() {
   el.downloadImgBtn.addEventListener('click', downloadImage);
   el.generateImgBtn.addEventListener('click', () => {
     if (state.selectedRegions.size === 0) {
-      alert('请先在输出结果标题右侧选择区域');
+      alert('请先在右上角选择区域');
       return;
     }
     generateImage();
@@ -750,6 +754,17 @@ function processData() {
   // Default: no regions selected
   state.selectedRegions = new Set();
 
+  // Extract clerks (non-null)
+  state.clerks = [];
+  const cset = new Set();
+  for (const r of state.processedRows) {
+    if (r.assemblyClerk) cset.add(r.assemblyClerk);
+  }
+  state.clerks = Array.from(cset).sort();
+
+  // Default: no clerks selected
+  state.selectedClerks = new Set();
+
   calculateStats();
   setupMultiSelects();
   renderTable();
@@ -758,7 +773,7 @@ function processData() {
       <svg viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
         <path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/>
       </svg>
-      <p>选择区域后点击「生成图片」</p>
+      <p>请先在右上角选择区域，再点击「生成图片」</p>
     </div>`;
   state.imageDataUrl = null;
   el.copyImgBtn.style.display = 'none';
@@ -769,17 +784,20 @@ function processData() {
 function calculateStats() {
   const allRows = getFilteredRows(false);
   const riskRows = getFilteredRows(true);
-  // 风险点数按已选区域筛选（未选区域时显示0）
-  const regionFiltered = riskRows.filter(r => {
-    if (state.selectedRegions.size === 0) return false;
-    return state.selectedRegions.has(r.region);
+  // 按已选区域 + 已选事务员过滤（选了就过滤，没选不过滤）
+  const filtered = riskRows.filter(r => {
+    if (!r.riskJudge) return false;
+    if (!r.region) return false;
+    if (state.selectedRegions.size > 0 && !state.selectedRegions.has(r.region)) return false;
+    if (state.selectedClerks.size > 0 && !state.selectedClerks.has(r.assemblyClerk)) return false;
+    return true;
   });
 
   state.stats = {
     total: allRows.length,
-    risk: regionFiltered.filter(r => r.riskJudge).length,
-    assembly: regionFiltered.filter(r => r.riskJudge === '不满足总装').length,
-    paint: regionFiltered.filter(r => r.riskJudge === '不满足涂装').length,
+    risk: filtered.length,
+    assembly: filtered.filter(r => r.riskJudge === '不满足总装').length,
+    paint: filtered.filter(r => r.riskJudge === '不满足涂装').length,
   };
 
   el.statTotal.textContent = state.stats.total.toLocaleString();
@@ -793,7 +811,59 @@ function calculateStats() {
 function setupMultiSelects() {
   const persistentVehicles = getPersistentVehicleExclude();
 
-  // Vehicle type exclusion dropdown
+  // Region filter dropdown (最前)
+  if (state.regionSelectRef) {
+    state.regionSelectRef.updateOptions(state.regions);
+    state.regionSelectRef.setSelected([]);
+  } else {
+    state.regionSelectRef = createMultiSelect(
+      el.regionSelectContainer,
+      state.regions,
+      {
+        label: '筛选区域',
+        defaultSelected: [],
+        showText: true,
+        wide: true,
+        onChange: (selected) => {
+          state.selectedRegions = new Set(selected);
+          calculateStats();
+          state.currentPage = 1;
+          renderTable();
+          if (state.imageDataUrl) generateImage();
+          el.textOutput.value = generateText();
+        }
+      }
+    );
+    state.selectedRegions = new Set();
+  }
+
+  // Clerk filter dropdown (中间)
+  if (state.clerkSelectRef) {
+    state.clerkSelectRef.updateOptions(state.clerks);
+    state.clerkSelectRef.setSelected([]);
+  } else {
+    state.clerkSelectRef = createMultiSelect(
+      el.clerkSelectContainer,
+      state.clerks,
+      {
+        label: '事务员',
+        defaultSelected: [],
+        showText: true,
+        wide: true,
+        onChange: (selected) => {
+          state.selectedClerks = new Set(selected);
+          calculateStats();
+          state.currentPage = 1;
+          renderTable();
+          if (state.imageDataUrl) generateImage();
+          el.textOutput.value = generateText();
+        }
+      }
+    );
+    state.selectedClerks = new Set();
+  }
+
+  // Vehicle type exclusion dropdown (最后)
   if (state.vehicleSelectRef) {
     state.vehicleSelectRef.updateOptions(state.vehicleTypes);
     state.vehicleSelectRef.setSelected(persistentVehicles);
@@ -833,32 +903,6 @@ function setupMultiSelects() {
     );
     state.selectedVehicles = new Set(persistentVehicles);
   }
-
-  // Region filter dropdown
-  if (state.regionSelectRef) {
-    state.regionSelectRef.updateOptions(state.regions);
-    state.regionSelectRef.setSelected([]);
-  } else {
-    state.regionSelectRef = createMultiSelect(
-      el.regionSelectContainer,
-      state.regions,
-      {
-        label: '筛选区域',
-        defaultSelected: [],
-        showText: true,
-        wide: true,
-        onChange: (selected) => {
-          state.selectedRegions = new Set(selected);
-          calculateStats();
-          state.currentPage = 1;
-          renderTable();
-          if (state.imageDataUrl) generateImage();
-          el.textOutput.value = generateText();
-        }
-      }
-    );
-    state.selectedRegions = new Set();
-  }
 }
 
 function createMultiSelect(container, options, config) {
@@ -895,6 +939,11 @@ function createMultiSelect(container, options, config) {
       displayEl.textContent = selected.size > 0 ? Array.from(selected).join(', ') : '无';
     } else {
       displayEl.textContent = selected.size;
+    }
+    if (selected.size > 0) {
+      btn.classList.add('active');
+    } else {
+      btn.classList.remove('active');
     }
   }
 
@@ -994,6 +1043,9 @@ function getDisplayRows() {
   if (state.selectedRegions.size > 0) {
     rows = rows.filter(r => state.selectedRegions.has(r.region));
   }
+  if (state.selectedClerks.size > 0) {
+    rows = rows.filter(r => state.selectedClerks.has(r.assemblyClerk));
+  }
   return rows;
 }
 
@@ -1072,6 +1124,7 @@ function generateImage() {
     if (!r.riskJudge) return false;
     if (!r.region) return false;
     if (state.selectedRegions.size > 0 && !state.selectedRegions.has(r.region)) return false;
+    if (state.selectedClerks.size > 0 && !state.selectedClerks.has(r.assemblyClerk)) return false;
     return true;
   });
 
@@ -1260,10 +1313,12 @@ function generateText() {
   const factoryShort = state.factory.replace('工厂', '厂');
   const riskRows = getFilteredRows(true).filter(r => r.riskJudge);
 
-  // Filter by selected regions
+  // Filter by selected regions + selected clerks（选了就过滤，没选不过滤）
   const regionFiltered = riskRows.filter(r => {
     if (!r.region) return false;
-    return state.selectedRegions.has(r.region);
+    if (state.selectedRegions.size > 0 && !state.selectedRegions.has(r.region)) return false;
+    if (state.selectedClerks.size > 0 && !state.selectedClerks.has(r.assemblyClerk)) return false;
+    return true;
   });
 
   // Build region string
@@ -1351,10 +1406,11 @@ async function copyText() {
 async function downloadExcel() {
   showLoading('正在生成Excel文件...');
   try {
-    // All rows after vehicle exclusion, filtered by selected regions
+    // All rows after vehicle exclusion, filtered by selected regions + selected clerks
     const allRows = getFilteredRows(false).filter(r => {
-      if (state.selectedRegions.size === 0) return true;
-      return state.selectedRegions.has(r.region);
+      if (state.selectedRegions.size > 0 && !state.selectedRegions.has(r.region)) return false;
+      if (state.selectedClerks.size > 0 && !state.selectedClerks.has(r.assemblyClerk)) return false;
+      return true;
     });
     if (allRows.length === 0) {
       hideLoading();

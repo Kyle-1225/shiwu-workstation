@@ -910,6 +910,7 @@ a { text-decoration: none; color: inherit; }
   font-family: inherit;
   transition: all 0.2s;
   white-space: nowrap;
+  position: relative;
 }
 
 .ms-btn:hover {
@@ -921,6 +922,25 @@ a { text-decoration: none; color: inherit; }
   border-color: var(--primary);
   color: var(--primary);
   background: var(--primary-light);
+  font-weight: 600;
+  box-shadow: 0 0 0 3px rgba(37,99,235,0.1);
+}
+
+/* Required selectors: show red dot when nothing selected */
+.ms-required .ms-btn::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--danger);
+  box-shadow: 0 0 0 1px white;
+}
+
+.ms-required .ms-btn.active::before {
+  display: none;
 }
 
 .ms-btn .ms-count {
