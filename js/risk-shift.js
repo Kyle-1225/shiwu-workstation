@@ -1344,10 +1344,7 @@ function generateText() {
       if (si > 0) section += '\n';
       section += `${name}\n`;
       const jhList = Array.from(suppliers[name]);
-      jhList.forEach((jh, ji) => {
-        section += `        ${jh}`;
-        if (ji < jhList.length - 1) section += '\n';
-      });
+      section += `        ${jhList.join(' / ')}`;
     });
     return section;
   }
